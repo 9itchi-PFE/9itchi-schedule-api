@@ -3,6 +3,7 @@ package utils
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/spf13/viper"
 )
@@ -20,8 +21,9 @@ type AppConfig struct {
 	// InternalAPIKeyRequired (env INTERNAL_API_KEY_REQUIRED, default true); false = log and allow.
 	InternalAPIKeyRequired bool
 	// Peer service base URLs.
-	EmailAPIURL string
-	JobAPIURL   string
+	EmailAPIURL       string
+	JobAPIURL         string
+	SchedulerInterval time.Duration
 }
 
 // LoadConfig loads configuration from environment variables.
@@ -37,6 +39,7 @@ func LoadConfig() AppConfig {
 		InternalAPIKeyRequired: getBoolWithDefault("INTERNAL_API_KEY_REQUIRED", true),
 		EmailAPIURL:            getStringWithDefault("EMAIL_API_URL", "http://9itchi-email-api:8085"),
 		JobAPIURL:              getStringWithDefault("JOB_API_URL", "http://9itchi-job-api:8084"),
+		SchedulerInterval:      getDurationWithDefault("SCHEDULER_INTERVAL", 30*time.Second),
 	}
 }
 
@@ -54,6 +57,9 @@ func (c AppConfig) Validate() error {
 	}
 	if c.DatabaseURL == "" {
 		bad = append(bad, "DATABASE_URL")
+	}
+	if c.SchedulerInterval <= 0 {
+		bad = append(bad, "SCHEDULER_INTERVAL (must be positive)")
 	}
 	if c.InternalAPIKeyRequired && c.InternalAPIKey == "" {
 		bad = append(bad, "INTERNAL_API_KEY")
@@ -77,4 +83,9 @@ func getIntWithDefault(key string, defaultValue int) int {
 func getBoolWithDefault(key string, defaultValue bool) bool {
 	viper.SetDefault(key, defaultValue)
 	return viper.GetBool(key)
+}
+
+func getDurationWithDefault(key string, defaultValue time.Duration) time.Duration {
+	viper.SetDefault(key, defaultValue)
+	return viper.GetDuration(key)
 }

@@ -23,6 +23,7 @@ type App struct {
 	Config utils.AppConfig
 	Router *gin.Engine
 	Repos  *repositories.Repositories
+	Runner *services.Runner
 }
 
 func New() *App {
@@ -49,11 +50,18 @@ func (app *App) setup() {
 
 	app.Config = config
 	app.Repos = repos
+	app.Runner = servicesWrapper.Runner
 	app.Router = router.InitializeRouter(servicesWrapper)
 }
 
 // Run serves until SIGINT/SIGTERM, then drains requests and closes the database pool.
 func (app *App) Run() {
+	workerCtx, stopWorker := context.WithCancel(context.Background())
+	runnerDone := make(chan error, 1)
+	go func() {
+		runnerDone <- app.Runner.Run(workerCtx, app.Config.SchedulerInterval)
+	}()
+
 	srv := &http.Server{
 		Addr:              fmt.Sprintf(":%d", app.Config.Port),
 		Handler:           app.Router,
@@ -71,6 +79,15 @@ func (app *App) Run() {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
+	stopWorker()
 	_ = srv.Shutdown(ctx)
+	select {
+	case err := <-runnerDone:
+		if err != nil {
+			log.Printf("scheduler: %v", err)
+		}
+	case <-ctx.Done():
+		log.Printf("scheduler shutdown timed out")
+	}
 	app.Repos.Close()
 }

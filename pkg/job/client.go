@@ -2,7 +2,11 @@
 package job
 
 import (
+	"context"
+	"fmt"
+	"io"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -18,4 +22,25 @@ func New(baseURL, apiKey string) *Client {
 		APIKey:  apiKey,
 		HTTP:    &http.Client{Timeout: 50 * time.Second},
 	}
+}
+
+func (c *Client) CleanupExpired(ctx context.Context) error {
+	path := strings.TrimRight(c.BaseURL, "/") + "/internal/jobs/expired"
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, path, nil)
+	if err != nil {
+		return fmt.Errorf("create expired-job cleanup request: %w", err)
+	}
+	req.Header.Set("x-api-key", c.APIKey)
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return fmt.Errorf("clean up expired jobs: %w", err)
+	}
+	defer resp.Body.Close()
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		return fmt.Errorf("read expired-job cleanup response: %w", err)
+	}
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		return fmt.Errorf("expired-job cleanup returned status %d", resp.StatusCode)
+	}
+	return nil
 }
