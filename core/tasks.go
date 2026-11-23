@@ -4,9 +4,9 @@ import "context"
 
 // Task types dispatched by the scheduler loop.
 const (
-	TaskDispatchEmail  = "dispatch_email"
-	TaskRunScraper     = "run_scraper"
-	TaskCleanupExpired = "cleanup_expired_jobs"
+	TaskEmailDispatch = "email_dispatch"
+	TaskJobCleanup    = "job_cleanup"
+	TaskScrape        = "scrape"
 )
 
 // Handlers maps task type to its executor (map dispatch, no switch chains).
