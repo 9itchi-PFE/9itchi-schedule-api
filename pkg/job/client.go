@@ -66,3 +66,36 @@ func (c *Client) RunDueSources(ctx context.Context) error {
 	}
 	return nil
 }
+
+// SendClosingAlerts asks job-api to remind the saved offers that close soon. job-api reminds each saved offer once,
+// so asking again is harmless.
+func (c *Client) SendClosingAlerts(ctx context.Context) error {
+	return c.post(ctx, "/internal/alerts/closing", "closing alerts")
+}
+
+// SendMatchAlerts asks job-api to tell the students who have new offers. job-api tells a student once a day at most,
+// so asking again is harmless.
+func (c *Client) SendMatchAlerts(ctx context.Context) error {
+	return c.post(ctx, "/internal/alerts/matches", "match alerts")
+}
+
+// post calls an internal route that takes no body and whose answer is not read.
+func (c *Client) post(ctx context.Context, route, what string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(c.BaseURL, "/")+route, nil)
+	if err != nil {
+		return fmt.Errorf("create %s request: %w", what, err)
+	}
+	req.Header.Set("x-api-key", c.APIKey)
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return fmt.Errorf("send %s: %w", what, err)
+	}
+	defer resp.Body.Close()
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		return fmt.Errorf("read %s response: %w", what, err)
+	}
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		return fmt.Errorf("%s returned status %d", what, resp.StatusCode)
+	}
+	return nil
+}
