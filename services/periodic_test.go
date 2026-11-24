@@ -10,13 +10,20 @@ import (
 )
 
 type fakeJobAPI struct {
-	due, cleanups int
-	dueErr        error
-	cleanErr      error
+	due, cleanups    int
+	closing, matches int
+	dueErr           error
+	cleanErr         error
+	closingErr       error
 }
 
 func (f *fakeJobAPI) RunDueSources(context.Context) error  { f.due++; return f.dueErr }
 func (f *fakeJobAPI) CleanupExpired(context.Context) error { f.cleanups++; return f.cleanErr }
+func (f *fakeJobAPI) SendClosingAlerts(context.Context) error {
+	f.closing++
+	return f.closingErr
+}
+func (f *fakeJobAPI) SendMatchAlerts(context.Context) error { f.matches++; return nil }
 
 func TestPeriodicTick(t *testing.T) {
 	now := time.Date(2026, 11, 24, 3, 0, 0, 0, time.UTC)
@@ -43,7 +50,7 @@ func TestPeriodicRunStops(t *testing.T) {
 	jobs := &fakeJobAPI{}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { NewPeriodic(jobs, nil).Run(ctx, time.Hour); close(done) }()
+	go func() { NewPeriodic(jobs, nil, nil).Run(ctx, time.Hour); close(done) }()
 	time.Sleep(20 * time.Millisecond)
 	cancel()
 	select {
@@ -100,3 +107,49 @@ func TestPeriodicRenewalReminders(t *testing.T) {
 	// Without a payments client nothing is asked and nothing breaks.
 	(&Periodic{jobs: jobs, now: func() time.Time { return now }}).Tick(context.Background())
 }
+
+func TestPeriodicAlerts(t *testing.T) {
+	// 09:00 UTC is 10:00 in Tunis.
+	now := time.Date(2026, 11, 24, 9, 0, 0, 0, time.UTC)
+	jobs, pay := &fakeJobAPI{}, &fakePaymentsAPI{err: errors.New("payments-api down")}
+	p := &Periodic{jobs: jobs, payments: pay, now: func() time.Time { return now }}
+
+	p.Tick(context.Background())
+	p.Tick(context.Background())
+	assert.Equal(t, 2, jobs.closing, "asked every tick of the day: job-api reminds each saved offer once")
+	assert.Equal(t, 2, jobs.matches, "job-api tells a student once a day at most; reminders that fail do not hold the alerts back")
+
+	// One alert that fails does not hold back the other.
+	jobs.closingErr = errors.New("job-api down")
+	p.Tick(context.Background())
+	assert.Equal(t, 3, jobs.matches)
+
+	// At night nothing is asked, with or without a payments client.
+	now = time.Date(2026, 11, 24, 1, 0, 0, 0, time.UTC)
+	p.Tick(context.Background())
+	(&Periodic{jobs: jobs, now: func() time.Time { return now }}).Tick(context.Background())
+	assert.Equal(t, 3, jobs.closing)
+	assert.Equal(t, 3, jobs.matches)
+
+	// Without a payments client the alerts are still asked for during the day.
+	now = time.Date(2026, 11, 24, 9, 0, 0, 0, time.UTC)
+	(&Periodic{jobs: jobs, now: func() time.Time { return now }}).Tick(context.Background())
+	assert.Equal(t, 4, jobs.matches)
+
+	// The CV tips are asked for at the same ticks of the day, and never at night.
+	tips := &fakeResumeAPI{err: errors.New("resume-api down")}
+	p = &Periodic{jobs: jobs, resumes: tips, now: func() time.Time { return now }}
+	p.Tick(context.Background())
+	p.Tick(context.Background())
+	assert.Equal(t, 2, tips.calls, "a failure is logged and asked again at the next tick")
+	now = time.Date(2026, 11, 24, 22, 0, 0, 0, time.UTC)
+	p.Tick(context.Background())
+	assert.Equal(t, 2, tips.calls)
+}
+
+type fakeResumeAPI struct {
+	calls int
+	err   error
+}
+
+func (f *fakeResumeAPI) SendTips(context.Context) error { f.calls++; return f.err }

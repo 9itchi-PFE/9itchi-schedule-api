@@ -3,7 +3,7 @@
 Background scheduling: due scheduled emails, scraping/aggregation runs, expired job cleanup, renewal reminders. Stateless, scalable workers.
 
 ## Stack
-Go, Gin, PostgreSQL (db `schedule`, pgx + goose migrations), Viper config, Zap logger. Peers over HTTP (`pkg/`): email, job, payments.
+Go, Gin, PostgreSQL (db `schedule`, pgx + goose migrations), Viper config, Zap logger. Peers over HTTP (`pkg/`): email, job, payments, resume.
 
 ## Layout
 `main.go`, `app/` (init order: config, repositories, services, router), `router/` (routes + middleware), `handlers/` (thin) -> `services/` (logic) -> `repositories/` (Postgres only), `core/` (interfaces/factories), `models/{api,db,mapping}`, `pkg/` (peer clients), `utils/` (config, logger).

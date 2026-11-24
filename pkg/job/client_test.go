@@ -39,3 +39,28 @@ func TestRunDueSourcesUsesInternalRouteAndAPIKey(t *testing.T) {
 		t.Fatal("a failed call must return an error")
 	}
 }
+
+func TestAlertsUseInternalRoutesAndAPIKey(t *testing.T) {
+	status := http.StatusOK
+	var paths []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, http.MethodPost, r.Method)
+		require.Equal(t, "secret", r.Header.Get("x-api-key"))
+		paths = append(paths, r.URL.Path)
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(`{"sent":1,"failed":0}`))
+	}))
+	defer server.Close()
+	c := New(server.URL+"/", "secret")
+
+	require.NoError(t, c.SendClosingAlerts(context.Background()))
+	require.NoError(t, c.SendMatchAlerts(context.Background()))
+	require.Equal(t, []string{"/internal/alerts/closing", "/internal/alerts/matches"}, paths)
+
+	status = http.StatusInternalServerError
+	require.ErrorContains(t, c.SendClosingAlerts(context.Background()), "closing alerts returned status 500")
+	require.ErrorContains(t, c.SendMatchAlerts(context.Background()), "match alerts returned status 500")
+
+	server.Close()
+	require.ErrorContains(t, c.SendMatchAlerts(context.Background()), "send match alerts")
+}

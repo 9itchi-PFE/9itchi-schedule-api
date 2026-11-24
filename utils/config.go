@@ -24,6 +24,7 @@ type AppConfig struct {
 	EmailAPIURL       string
 	JobAPIURL         string
 	PaymentsAPIURL    string
+	ResumeAPIURL      string
 	SchedulerInterval time.Duration
 	// CollectInterval is how often job-api is asked to start the due collections (each source has its own frequency).
 	CollectInterval time.Duration
@@ -44,6 +45,7 @@ func LoadConfig() AppConfig {
 		EmailAPIURL:            getStringWithDefault("EMAIL_API_URL", "http://9itchi-email-api:8085"),
 		JobAPIURL:              getStringWithDefault("JOB_API_URL", "http://9itchi-job-api:8084"),
 		PaymentsAPIURL:         getStringWithDefault("PAYMENTS_API_URL", "http://9itchi-payments-api:8089"),
+		ResumeAPIURL:           getStringWithDefault("RESUME_API_URL", "http://9itchi-resume-api:8082"),
 		SchedulerInterval:      getDurationWithDefault("SCHEDULER_INTERVAL", 30*time.Second),
 		CollectInterval:        getDurationWithDefault("COLLECT_INTERVAL", time.Hour),
 	}
