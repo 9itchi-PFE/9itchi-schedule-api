@@ -20,3 +20,22 @@ func TestCleanupExpiredUsesInternalRouteAndAPIKey(t *testing.T) {
 
 	require.NoError(t, New(server.URL, "secret").CleanupExpired(context.Background()))
 }
+
+func TestRunDueSourcesUsesInternalRouteAndAPIKey(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/internal/sources/run-due" || r.Header.Get("x-api-key") != "key" {
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer server.Close()
+	if err := New(server.URL, "key").RunDueSources(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	failing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusBadGateway) }))
+	defer failing.Close()
+	if err := New(failing.URL, "key").RunDueSources(context.Background()); err == nil {
+		t.Fatal("a failed call must return an error")
+	}
+}

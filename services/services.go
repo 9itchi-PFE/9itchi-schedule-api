@@ -15,6 +15,7 @@ import (
 type Services struct {
 	Schedule ScheduleService
 	Runner   *Runner
+	Periodic *Periodic
 	Clients  *Clients
 }
 
@@ -40,13 +41,15 @@ func InitServices(config utils.AppConfig, repos *repositories.Repositories) *Ser
 		core.TaskJobCleanup: func(ctx context.Context, _ map[string]any) error {
 			return clients.Job.CleanupExpired(ctx)
 		},
-		core.TaskScrape: func(context.Context, map[string]any) error {
-			return nil
+		// A scrape task (POST /admin/scrapers/:source/run) starts the due collections; job-api decides which sources run.
+		core.TaskScrape: func(ctx context.Context, _ map[string]any) error {
+			return clients.Job.RunDueSources(ctx)
 		},
 	}
 	return &Services{
 		Schedule: NewScheduleService(repos.Schedule),
 		Runner:   NewRunner(repos.Schedule, handlers),
+		Periodic: NewPeriodic(clients.Job),
 		Clients:  clients,
 	}
 }

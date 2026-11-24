@@ -24,6 +24,8 @@ type AppConfig struct {
 	EmailAPIURL       string
 	JobAPIURL         string
 	SchedulerInterval time.Duration
+	// CollectInterval is how often job-api is asked to start the due collections (each source has its own frequency).
+	CollectInterval time.Duration
 }
 
 // LoadConfig loads configuration from environment variables.
@@ -40,6 +42,7 @@ func LoadConfig() AppConfig {
 		EmailAPIURL:            getStringWithDefault("EMAIL_API_URL", "http://9itchi-email-api:8085"),
 		JobAPIURL:              getStringWithDefault("JOB_API_URL", "http://9itchi-job-api:8084"),
 		SchedulerInterval:      getDurationWithDefault("SCHEDULER_INTERVAL", 30*time.Second),
+		CollectInterval:        getDurationWithDefault("COLLECT_INTERVAL", time.Hour),
 	}
 }
 
@@ -57,6 +60,9 @@ func (c AppConfig) Validate() error {
 	}
 	if c.DatabaseURL == "" {
 		bad = append(bad, "DATABASE_URL")
+	}
+	if c.CollectInterval < time.Minute {
+		bad = append(bad, "COLLECT_INTERVAL (at least 1m)")
 	}
 	if c.SchedulerInterval <= 0 {
 		bad = append(bad, "SCHEDULER_INTERVAL (must be positive)")
