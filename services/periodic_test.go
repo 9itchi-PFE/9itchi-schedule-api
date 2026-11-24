@@ -43,7 +43,7 @@ func TestPeriodicRunStops(t *testing.T) {
 	jobs := &fakeJobAPI{}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { NewPeriodic(jobs).Run(ctx, time.Hour); close(done) }()
+	go func() { NewPeriodic(jobs, nil).Run(ctx, time.Hour); close(done) }()
 	time.Sleep(20 * time.Millisecond)
 	cancel()
 	select {
@@ -52,4 +52,51 @@ func TestPeriodicRunStops(t *testing.T) {
 		t.Fatal("Run must stop when its context is cancelled")
 	}
 	assert.Equal(t, 1, jobs.due, "the first tick is immediate")
+}
+
+type fakePaymentsAPI struct {
+	calls int
+	err   error
+}
+
+func (f *fakePaymentsAPI) SendRenewalReminders(context.Context) error { f.calls++; return f.err }
+
+func TestPeriodicRenewalReminders(t *testing.T) {
+	// 09:00 UTC is 10:00 in Tunis.
+	now := time.Date(2026, 11, 24, 9, 0, 0, 0, time.UTC)
+	jobs, pay := &fakeJobAPI{}, &fakePaymentsAPI{}
+	p := &Periodic{jobs: jobs, payments: pay, now: func() time.Time { return now }}
+
+	p.Tick(context.Background())
+	p.Tick(context.Background())
+	assert.Equal(t, 2, pay.calls, "asked every tick of the day: payments-api reminds each subscription once")
+
+	for _, hour := range []struct {
+		utc  int
+		want bool
+		why  string
+	}{
+		{6, false, "07:00 in Tunis: too early"},
+		{7, true, "08:00 in Tunis: the day starts"},
+		{18, true, "19:00 in Tunis"},
+		{19, false, "20:00 in Tunis: the day is over"},
+		{1, false, "02:00 in Tunis: night"},
+	} {
+		pay.calls = 0
+		now = time.Date(2026, 11, 24, hour.utc, 30, 0, 0, time.UTC)
+		p.Tick(context.Background())
+		assert.Equal(t, hour.want, pay.calls == 1, hour.why)
+	}
+
+	// payments-api down: logged, the collection still starts, and the next tick asks again.
+	now = time.Date(2026, 11, 24, 9, 0, 0, 0, time.UTC)
+	pay.calls, pay.err = 0, errors.New("payments-api down")
+	before := jobs.due
+	p.Tick(context.Background())
+	p.Tick(context.Background())
+	assert.Equal(t, 2, pay.calls)
+	assert.Equal(t, before+2, jobs.due)
+
+	// Without a payments client nothing is asked and nothing breaks.
+	(&Periodic{jobs: jobs, now: func() time.Time { return now }}).Tick(context.Background())
 }

@@ -7,6 +7,7 @@ import (
 	"9itchi-schedule-api/core"
 	"9itchi-schedule-api/pkg/email"
 	"9itchi-schedule-api/pkg/job"
+	"9itchi-schedule-api/pkg/payments"
 	"9itchi-schedule-api/repositories"
 	"9itchi-schedule-api/utils"
 )
@@ -21,14 +22,16 @@ type Services struct {
 
 // Clients holds one HTTP client per peer service (singletons, 50s timeout).
 type Clients struct {
-	Email *email.Client
-	Job   *job.Client
+	Email    *email.Client
+	Job      *job.Client
+	Payments *payments.Client
 }
 
 func InitServices(config utils.AppConfig, repos *repositories.Repositories) *Services {
 	clients := &Clients{
-		Email: email.New(config.EmailAPIURL, config.InternalAPIKey),
-		Job:   job.New(config.JobAPIURL, config.InternalAPIKey),
+		Email:    email.New(config.EmailAPIURL, config.InternalAPIKey),
+		Job:      job.New(config.JobAPIURL, config.InternalAPIKey),
+		Payments: payments.New(config.PaymentsAPIURL, config.InternalAPIKey),
 	}
 	handlers := core.Handlers{
 		core.TaskEmailDispatch: func(ctx context.Context, payload map[string]any) error {
@@ -49,7 +52,7 @@ func InitServices(config utils.AppConfig, repos *repositories.Repositories) *Ser
 	return &Services{
 		Schedule: NewScheduleService(repos.Schedule),
 		Runner:   NewRunner(repos.Schedule, handlers),
-		Periodic: NewPeriodic(clients.Job),
+		Periodic: NewPeriodic(clients.Job, clients.Payments),
 		Clients:  clients,
 	}
 }
