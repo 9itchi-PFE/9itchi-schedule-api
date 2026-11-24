@@ -26,3 +26,7 @@ go run main.go
 ## Offer collection and cleanup (sprint 3)
 
 Every `COLLECT_INTERVAL` (default `1h`, first run at start), the service calls job-api `POST /internal/sources/run-due`: job-api starts the careers pages whose last run is older than their own frequency, one after another, in the background. Once a day it also calls `DELETE /internal/jobs/expired`. Failures are logged and retried at the next tick. Several instances may run this: job-api claims each source once and the cleanup is harmless twice.
+
+## Renewal reminders (sprint 6)
+
+At the same ticks, between 08:00 and 20:00 in Tunis, the service calls payments-api `POST /internal/subscriptions/renewal-reminders`. payments-api decides who is reminded (a renewing subscription that ends within 7 days, or that just lapsed) and reminds each subscription once per period, so asking every tick is harmless and several instances may do it. At night nothing is asked: the reminder is an email, and the first tick of the morning takes what the night left. A failure is logged and retried at the next tick. `PAYMENTS_API_URL` defaults to `http://9itchi-payments-api:8089`.
