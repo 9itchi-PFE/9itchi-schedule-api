@@ -24,6 +24,8 @@ type App struct {
 	Router *gin.Engine
 	Repos  *repositories.Repositories
 	Runner *services.Runner
+	// Periodic starts the offer collections and the daily cleanup of expired offers.
+	Periodic *services.Periodic
 }
 
 func New() *App {
@@ -51,6 +53,7 @@ func (app *App) setup() {
 	app.Config = config
 	app.Repos = repos
 	app.Runner = servicesWrapper.Runner
+	app.Periodic = servicesWrapper.Periodic
 	app.Router = router.InitializeRouter(servicesWrapper)
 }
 
@@ -61,6 +64,7 @@ func (app *App) Run() {
 	go func() {
 		runnerDone <- app.Runner.Run(workerCtx, app.Config.SchedulerInterval)
 	}()
+	go app.Periodic.Run(workerCtx, app.Config.CollectInterval)
 
 	srv := &http.Server{
 		Addr:              fmt.Sprintf(":%d", app.Config.Port),
