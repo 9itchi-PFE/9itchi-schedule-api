@@ -4,11 +4,18 @@ import (
 	"context"
 	"time"
 
+	"9itchi-schedule-api/pkg/job"
 	"9itchi-schedule-api/utils"
 )
 
 // cleanupEvery is how often expired offers are removed (« nettoyage chaque nuit »).
 const cleanupEvery = 24 * time.Hour
+
+// logoFillEvery is how often job-api is asked for missing company logos, logoFillLimit companies at a time.
+const (
+	logoFillEvery = time.Hour
+	logoFillLimit = 20
+)
 
 // JobAPI is what the periodic work needs from job-api.
 type JobAPI interface {
@@ -16,6 +23,7 @@ type JobAPI interface {
 	CleanupExpired(ctx context.Context) error
 	SendClosingAlerts(ctx context.Context) error
 	SendMatchAlerts(ctx context.Context) error
+	FillLogos(ctx context.Context, limit int) (job.LogoFill, error)
 }
 
 // PaymentsAPI is what the periodic work needs from payments-api.
@@ -48,6 +56,7 @@ type Periodic struct {
 	resumes     ResumeAPI   // nil: no CV tips
 	now         func() time.Time
 	lastCleanup time.Time
+	lastLogos   time.Time
 }
 
 func NewPeriodic(jobs JobAPI, payments PaymentsAPI, resumes ResumeAPI) *Periodic {
@@ -75,6 +84,7 @@ func (p *Periodic) Tick(ctx context.Context) {
 		utils.Logger.Logger.Warnw("start due collections", "error", err)
 	}
 	p.remind(ctx)
+	p.fillLogos(ctx)
 	if p.now().Sub(p.lastCleanup) < cleanupEvery {
 		return
 	}
@@ -108,4 +118,18 @@ func (p *Periodic) remind(ctx context.Context) {
 			utils.Logger.Logger.Warnw("send cv tips", "error", err)
 		}
 	}
+}
+
+// fillLogos asks job-api for missing company logos once an hour, day and night. A failure is tried again next tick.
+func (p *Periodic) fillLogos(ctx context.Context) {
+	if p.now().Sub(p.lastLogos) < logoFillEvery {
+		return
+	}
+	res, err := p.jobs.FillLogos(ctx, logoFillLimit)
+	if err != nil {
+		utils.Logger.Logger.Warnw("fill company logos", "error", err)
+		return
+	}
+	p.lastLogos = p.now()
+	utils.Logger.Logger.Infow("fill company logos", "tried", res.Tried, "found", res.Found)
 }
