@@ -17,6 +17,9 @@ const (
 	logoFillLimit = 20
 )
 
+// booksAutoPublishEvery is how often job-api is asked to publish the PFE books it has read.
+const booksAutoPublishEvery = time.Hour
+
 // JobAPI is what the periodic work needs from job-api.
 type JobAPI interface {
 	RunDueSources(ctx context.Context) error
@@ -24,6 +27,7 @@ type JobAPI interface {
 	SendClosingAlerts(ctx context.Context) error
 	SendMatchAlerts(ctx context.Context) error
 	FillLogos(ctx context.Context, limit int) (job.LogoFill, error)
+	AutoPublishBooks(ctx context.Context) (job.BooksAutoPublish, error)
 }
 
 // PaymentsAPI is what the periodic work needs from payments-api.
@@ -57,6 +61,7 @@ type Periodic struct {
 	now         func() time.Time
 	lastCleanup time.Time
 	lastLogos   time.Time
+	lastBooks   time.Time
 }
 
 func NewPeriodic(jobs JobAPI, payments PaymentsAPI, resumes ResumeAPI) *Periodic {
@@ -85,6 +90,7 @@ func (p *Periodic) Tick(ctx context.Context) {
 	}
 	p.remind(ctx)
 	p.fillLogos(ctx)
+	p.autoPublishBooks(ctx)
 	if p.now().Sub(p.lastCleanup) < cleanupEvery {
 		return
 	}
@@ -132,4 +138,19 @@ func (p *Periodic) fillLogos(ctx context.Context) {
 	}
 	p.lastLogos = p.now()
 	utils.Logger.Logger.Infow("fill company logos", "started", res.Started)
+}
+
+// autoPublishBooks asks job-api to publish the read PFE books once an hour, day and night. A failure is tried again
+// next tick.
+func (p *Periodic) autoPublishBooks(ctx context.Context) {
+	if p.now().Sub(p.lastBooks) < booksAutoPublishEvery {
+		return
+	}
+	res, err := p.jobs.AutoPublishBooks(ctx)
+	if err != nil {
+		utils.Logger.Logger.Warnw("auto-publish books", "error", err)
+		return
+	}
+	p.lastBooks = p.now()
+	utils.Logger.Logger.Infow("auto-publish books", "started", res.Started)
 }

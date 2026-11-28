@@ -93,3 +93,32 @@ func TestFillLogosPostsLimitAndReadsCounts(t *testing.T) {
 	_, err = c.FillLogos(context.Background(), 20)
 	require.ErrorContains(t, err, "fill logos")
 }
+
+func TestAutoPublishBooksPostsEmptyBodyAndReadsStarted(t *testing.T) {
+	status := http.StatusAccepted
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, http.MethodPost, r.Method)
+		require.Equal(t, "/internal/books/auto-publish", r.URL.Path)
+		require.Equal(t, "secret", r.Header.Get("x-api-key"))
+		require.Equal(t, "application/json", r.Header.Get("Content-Type"))
+		var body map[string]any
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+		require.Empty(t, body)
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(`{"started":true}`))
+	}))
+	defer server.Close()
+	c := New(server.URL+"/", "secret")
+
+	got, err := c.AutoPublishBooks(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, BooksAutoPublish{Started: true}, got)
+
+	status = http.StatusInternalServerError
+	_, err = c.AutoPublishBooks(context.Background())
+	require.ErrorContains(t, err, "books auto-publish returned status 500")
+
+	server.Close()
+	_, err = c.AutoPublishBooks(context.Background())
+	require.ErrorContains(t, err, "auto-publish books")
+}

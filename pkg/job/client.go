@@ -115,6 +115,36 @@ func (c *Client) FillLogos(ctx context.Context, limit int) (LogoFill, error) {
 	return out, nil
 }
 
+// BooksAutoPublish is job-api's answer to a book auto-publish (202): whether a run started in the background (false
+// when one is already running).
+type BooksAutoPublish struct {
+	Started bool `json:"started"`
+}
+
+// AutoPublishBooks asks job-api to publish the PFE books it has read.
+func (c *Client) AutoPublishBooks(ctx context.Context) (BooksAutoPublish, error) {
+	var out BooksAutoPublish
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(c.BaseURL, "/")+"/internal/books/auto-publish", strings.NewReader("{}"))
+	if err != nil {
+		return out, fmt.Errorf("create books auto-publish request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("x-api-key", c.APIKey)
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return out, fmt.Errorf("auto-publish books: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		return out, fmt.Errorf("books auto-publish returned status %d", resp.StatusCode)
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return out, fmt.Errorf("read books auto-publish response: %w", err)
+	}
+	return out, nil
+}
+
 // post calls an internal route that takes no body and whose answer is not read.
 func (c *Client) post(ctx context.Context, route, what string) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(c.BaseURL, "/")+route, nil)

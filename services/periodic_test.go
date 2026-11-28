@@ -19,6 +19,8 @@ type fakeJobAPI struct {
 	closingErr       error
 	logos, logoLimit int
 	logosErr         error
+	books            int
+	booksErr         error
 }
 
 func (f *fakeJobAPI) RunDueSources(context.Context) error  { f.due++; return f.dueErr }
@@ -32,6 +34,10 @@ func (f *fakeJobAPI) FillLogos(_ context.Context, limit int) (job.LogoFill, erro
 	f.logos++
 	f.logoLimit = limit
 	return job.LogoFill{Started: true}, f.logosErr
+}
+func (f *fakeJobAPI) AutoPublishBooks(context.Context) (job.BooksAutoPublish, error) {
+	f.books++
+	return job.BooksAutoPublish{Started: true}, f.booksErr
 }
 
 func TestPeriodicTick(t *testing.T) {
@@ -178,4 +184,20 @@ func TestPeriodicLogoFill(t *testing.T) {
 	p.Tick(context.Background())
 	p.Tick(context.Background())
 	assert.Equal(t, 3, jobs.logos, "a failed fill is tried again next tick")
+}
+
+func TestPeriodicBooksAutoPublish(t *testing.T) {
+	// 01:00 UTC is night in Tunis: books are published day and night.
+	now := time.Date(2026, 11, 24, 1, 0, 0, 0, time.UTC)
+	jobs := &fakeJobAPI{}
+	p := &Periodic{jobs: jobs, now: func() time.Time { return now }}
+	p.Tick(context.Background())
+	p.Tick(context.Background())
+	assert.Equal(t, 1, jobs.books, "once an hour")
+
+	now = now.Add(time.Hour)
+	jobs.booksErr = errors.New("job-api down")
+	p.Tick(context.Background())
+	p.Tick(context.Background())
+	assert.Equal(t, 3, jobs.books, "a failed auto-publish is tried again next tick")
 }
