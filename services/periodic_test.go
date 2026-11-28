@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+
+	"9itchi-schedule-api/pkg/job"
 )
 
 type fakeJobAPI struct {
@@ -15,6 +17,8 @@ type fakeJobAPI struct {
 	dueErr           error
 	cleanErr         error
 	closingErr       error
+	logos, logoLimit int
+	logosErr         error
 }
 
 func (f *fakeJobAPI) RunDueSources(context.Context) error  { f.due++; return f.dueErr }
@@ -24,6 +28,11 @@ func (f *fakeJobAPI) SendClosingAlerts(context.Context) error {
 	return f.closingErr
 }
 func (f *fakeJobAPI) SendMatchAlerts(context.Context) error { f.matches++; return nil }
+func (f *fakeJobAPI) FillLogos(_ context.Context, limit int) (job.LogoFill, error) {
+	f.logos++
+	f.logoLimit = limit
+	return job.LogoFill{Started: true}, f.logosErr
+}
 
 func TestPeriodicTick(t *testing.T) {
 	now := time.Date(2026, 11, 24, 3, 0, 0, 0, time.UTC)
@@ -153,3 +162,20 @@ type fakeResumeAPI struct {
 }
 
 func (f *fakeResumeAPI) SendTips(context.Context) error { f.calls++; return f.err }
+
+func TestPeriodicLogoFill(t *testing.T) {
+	// 01:00 UTC is night in Tunis: logos are filled day and night.
+	now := time.Date(2026, 11, 24, 1, 0, 0, 0, time.UTC)
+	jobs := &fakeJobAPI{}
+	p := &Periodic{jobs: jobs, now: func() time.Time { return now }}
+	p.Tick(context.Background())
+	p.Tick(context.Background())
+	assert.Equal(t, 1, jobs.logos, "once an hour")
+	assert.Equal(t, 20, jobs.logoLimit)
+
+	now = now.Add(time.Hour)
+	jobs.logosErr = errors.New("job-api down")
+	p.Tick(context.Background())
+	p.Tick(context.Background())
+	assert.Equal(t, 3, jobs.logos, "a failed fill is tried again next tick")
+}

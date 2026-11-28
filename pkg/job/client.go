@@ -2,7 +2,9 @@
 package job
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -77,6 +79,40 @@ func (c *Client) SendClosingAlerts(ctx context.Context) error {
 // so asking again is harmless.
 func (c *Client) SendMatchAlerts(ctx context.Context) error {
 	return c.post(ctx, "/internal/alerts/matches", "match alerts")
+}
+
+// LogoFill is job-api's answer to a logo fill (202): whether a batch started in the background (false when one is
+// already running).
+type LogoFill struct {
+	Started bool `json:"started"`
+}
+
+// FillLogos asks job-api to look for the missing logos of at most limit companies.
+func (c *Client) FillLogos(ctx context.Context, limit int) (LogoFill, error) {
+	var out LogoFill
+	body, err := json.Marshal(map[string]int{"limit": limit})
+	if err != nil {
+		return out, fmt.Errorf("encode logo fill request: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(c.BaseURL, "/")+"/internal/logos/fill", bytes.NewReader(body))
+	if err != nil {
+		return out, fmt.Errorf("create logo fill request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("x-api-key", c.APIKey)
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return out, fmt.Errorf("fill logos: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		return out, fmt.Errorf("logo fill returned status %d", resp.StatusCode)
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return out, fmt.Errorf("read logo fill response: %w", err)
+	}
+	return out, nil
 }
 
 // post calls an internal route that takes no body and whose answer is not read.

@@ -2,6 +2,7 @@ package job
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -63,4 +64,32 @@ func TestAlertsUseInternalRoutesAndAPIKey(t *testing.T) {
 
 	server.Close()
 	require.ErrorContains(t, c.SendMatchAlerts(context.Background()), "send match alerts")
+}
+
+func TestFillLogosPostsLimitAndReadsCounts(t *testing.T) {
+	status := http.StatusAccepted
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, http.MethodPost, r.Method)
+		require.Equal(t, "/internal/logos/fill", r.URL.Path)
+		require.Equal(t, "secret", r.Header.Get("x-api-key"))
+		var body map[string]int
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+		require.Equal(t, 20, body["limit"])
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(`{"started":true}`))
+	}))
+	defer server.Close()
+	c := New(server.URL+"/", "secret")
+
+	got, err := c.FillLogos(context.Background(), 20)
+	require.NoError(t, err)
+	require.Equal(t, LogoFill{Started: true}, got)
+
+	status = http.StatusInternalServerError
+	_, err = c.FillLogos(context.Background(), 20)
+	require.ErrorContains(t, err, "logo fill returned status 500")
+
+	server.Close()
+	_, err = c.FillLogos(context.Background(), 20)
+	require.ErrorContains(t, err, "fill logos")
 }
