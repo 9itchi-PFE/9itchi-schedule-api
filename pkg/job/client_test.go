@@ -67,7 +67,7 @@ func TestAlertsUseInternalRoutesAndAPIKey(t *testing.T) {
 }
 
 func TestFillLogosPostsLimitAndReadsCounts(t *testing.T) {
-	status := http.StatusOK
+	status := http.StatusAccepted
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		require.Equal(t, http.MethodPost, r.Method)
 		require.Equal(t, "/internal/logos/fill", r.URL.Path)
@@ -76,14 +76,14 @@ func TestFillLogosPostsLimitAndReadsCounts(t *testing.T) {
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
 		require.Equal(t, 20, body["limit"])
 		w.WriteHeader(status)
-		_, _ = w.Write([]byte(`{"tried":5,"found":3}`))
+		_, _ = w.Write([]byte(`{"started":true}`))
 	}))
 	defer server.Close()
 	c := New(server.URL+"/", "secret")
 
 	got, err := c.FillLogos(context.Background(), 20)
 	require.NoError(t, err)
-	require.Equal(t, LogoFill{Tried: 5, Found: 3}, got)
+	require.Equal(t, LogoFill{Started: true}, got)
 
 	status = http.StatusInternalServerError
 	_, err = c.FillLogos(context.Background(), 20)

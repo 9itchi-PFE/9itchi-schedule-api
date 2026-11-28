@@ -81,10 +81,10 @@ func (c *Client) SendMatchAlerts(ctx context.Context) error {
 	return c.post(ctx, "/internal/alerts/matches", "match alerts")
 }
 
-// LogoFill is job-api's answer to a logo fill: companies tried and logos found.
+// LogoFill is job-api's answer to a logo fill (202): whether a batch started in the background (false when one is
+// already running).
 type LogoFill struct {
-	Tried int `json:"tried"`
-	Found int `json:"found"`
+	Started bool `json:"started"`
 }
 
 // FillLogos asks job-api to look for the missing logos of at most limit companies.

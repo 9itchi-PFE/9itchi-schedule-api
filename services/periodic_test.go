@@ -31,7 +31,7 @@ func (f *fakeJobAPI) SendMatchAlerts(context.Context) error { f.matches++; retur
 func (f *fakeJobAPI) FillLogos(_ context.Context, limit int) (job.LogoFill, error) {
 	f.logos++
 	f.logoLimit = limit
-	return job.LogoFill{Tried: limit, Found: 1}, f.logosErr
+	return job.LogoFill{Started: true}, f.logosErr
 }
 
 func TestPeriodicTick(t *testing.T) {

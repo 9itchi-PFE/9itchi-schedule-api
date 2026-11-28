@@ -131,5 +131,5 @@ func (p *Periodic) fillLogos(ctx context.Context) {
 		return
 	}
 	p.lastLogos = p.now()
-	utils.Logger.Logger.Infow("fill company logos", "tried", res.Tried, "found", res.Found)
+	utils.Logger.Logger.Infow("fill company logos", "started", res.Started)
 }
