@@ -46,3 +46,26 @@ func (c *Client) SendRenewalReminders(ctx context.Context) error {
 	}
 	return nil
 }
+
+// ExpirePending asks payments-api to fail the payments left pending for over an hour. payments-api flips and
+// reports each one once, so asking again is harmless.
+func (c *Client) ExpirePending(ctx context.Context) error {
+	path := strings.TrimRight(c.BaseURL, "/") + "/internal/payments/expire-pending"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, path, nil)
+	if err != nil {
+		return fmt.Errorf("create expire-pending request: %w", err)
+	}
+	req.Header.Set("x-api-key", c.APIKey)
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return fmt.Errorf("send expire pending: %w", err)
+	}
+	defer resp.Body.Close()
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		return fmt.Errorf("read expire-pending response: %w", err)
+	}
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		return fmt.Errorf("expire-pending returned status %d", resp.StatusCode)
+	}
+	return nil
+}
