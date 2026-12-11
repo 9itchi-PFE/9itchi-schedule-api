@@ -22,7 +22,7 @@ DB-backed task queue (scheduled emails) plus periodic runner: due job sources, e
 ## How it runs
 - No cron lib: `time.Ticker` loops. `core/tasks.go` `Handlers` = `map[type]func(ctx, payload)`.
 - `Runner`: `ClaimDue` batch 10 every `SCHEDULER_INTERVAL`, max 3 attempts, exponential retry from 30 s. `email_dispatch` needs `payload.email_id`.
-- `Periodic`: job `RunDueSources` every `COLLECT_INTERVAL`, cleanup every 24 h. Logo fill (`POST /internal/logos/fill` `{"limit":20}`, job-api answers 202 `{"started":bool}` and works in the background) every hour, all day; books auto-publish (`POST /internal/books/auto-publish` `{}`, 202 `{"started":bool}`) likewise every hour, all day. Reminders, payment expiry, alerts and tips only 08:00-20:00 Tunis (fixed UTC+1). Peer failures logged, retried next tick.
+- `Periodic`: job `RunDueSources` every `COLLECT_INTERVAL`, cleanup every 24 h. Logo fill (`POST /internal/logos/fill` `{"limit":20}`, job-api answers 202 `{"started":bool}` and works in the background) every hour, all day; books auto-publish (`POST /internal/books/auto-publish` `{}`, 202 `{"started":bool}`) likewise every hour, all day. Payment expiry (`POST /internal/payments/expire-pending`) runs every tick, day and night; reminders, alerts and tips only 08:00-20:00 Tunis (fixed UTC+1). Peer failures logged, retried next tick.
 - Multiple instances are safe: peers claim each source/alert/subscription once; cleanup idempotent.
 - Shutdown order: cancel worker, drain server, close pool.
 
