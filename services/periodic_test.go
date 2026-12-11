@@ -77,11 +77,12 @@ func TestPeriodicRunStops(t *testing.T) {
 }
 
 type fakePaymentsAPI struct {
-	calls int
-	err   error
+	calls, expires int
+	err, expireErr error
 }
 
 func (f *fakePaymentsAPI) SendRenewalReminders(context.Context) error { f.calls++; return f.err }
+func (f *fakePaymentsAPI) ExpirePending(context.Context) error        { f.expires++; return f.expireErr }
 
 func TestPeriodicRenewalReminders(t *testing.T) {
 	// 09:00 UTC is 10:00 in Tunis.
@@ -92,6 +93,7 @@ func TestPeriodicRenewalReminders(t *testing.T) {
 	p.Tick(context.Background())
 	p.Tick(context.Background())
 	assert.Equal(t, 2, pay.calls, "asked every tick of the day: payments-api reminds each subscription once")
+	assert.Equal(t, 2, pay.expires, "abandoned payments asked every tick of the day: payments-api fails each once")
 
 	for _, hour := range []struct {
 		utc  int
@@ -104,10 +106,11 @@ func TestPeriodicRenewalReminders(t *testing.T) {
 		{19, false, "20:00 in Tunis: the day is over"},
 		{1, false, "02:00 in Tunis: night"},
 	} {
-		pay.calls = 0
+		pay.calls, pay.expires = 0, 0
 		now = time.Date(2026, 11, 24, hour.utc, 30, 0, 0, time.UTC)
 		p.Tick(context.Background())
 		assert.Equal(t, hour.want, pay.calls == 1, hour.why)
+		assert.Equal(t, hour.want, pay.expires == 1, hour.why)
 	}
 
 	// payments-api down: logged, the collection still starts, and the next tick asks again.
@@ -118,6 +121,13 @@ func TestPeriodicRenewalReminders(t *testing.T) {
 	p.Tick(context.Background())
 	assert.Equal(t, 2, pay.calls)
 	assert.Equal(t, before+2, jobs.due)
+	assert.Equal(t, 2, pay.expires, "expiry is asked even when the reminders fail")
+
+	// expire-pending down: logged, the others still go.
+	pay.calls, pay.expires, pay.err, pay.expireErr = 0, 0, nil, errors.New("expire down")
+	p.Tick(context.Background())
+	assert.Equal(t, 1, pay.calls)
+	assert.Equal(t, 1, pay.expires)
 
 	// Without a payments client nothing is asked and nothing breaks.
 	(&Periodic{jobs: jobs, now: func() time.Time { return now }}).Tick(context.Background())

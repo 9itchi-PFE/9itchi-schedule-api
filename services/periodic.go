@@ -33,6 +33,7 @@ type JobAPI interface {
 // PaymentsAPI is what the periodic work needs from payments-api.
 type PaymentsAPI interface {
 	SendRenewalReminders(ctx context.Context) error
+	ExpirePending(ctx context.Context) error
 }
 
 // ResumeAPI is what the periodic work needs from resume-api.
@@ -101,7 +102,7 @@ func (p *Periodic) Tick(ctx context.Context) {
 	p.lastCleanup = p.now()
 }
 
-// remind asks for the renewal reminders and the alerts, unless it is night in Tunis: nobody wants that email at
+// remind asks for the renewal reminders, the abandoned payments to fail and the alerts, unless it is night in Tunis: nobody wants that email at
 // 3 a.m., and the next tick of the morning takes what the night left. Each is asked for on its own: one that fails
 // does not hold back the others.
 func (p *Periodic) remind(ctx context.Context) {
@@ -111,6 +112,9 @@ func (p *Periodic) remind(ctx context.Context) {
 	if p.payments != nil {
 		if err := p.payments.SendRenewalReminders(ctx); err != nil {
 			utils.Logger.Logger.Warnw("send renewal reminders", "error", err)
+		}
+		if err := p.payments.ExpirePending(ctx); err != nil {
+			utils.Logger.Logger.Warnw("expire pending payments", "error", err)
 		}
 	}
 	if err := p.jobs.SendClosingAlerts(ctx); err != nil {
