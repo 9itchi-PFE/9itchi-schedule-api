@@ -110,7 +110,7 @@ func TestPeriodicRenewalReminders(t *testing.T) {
 		now = time.Date(2026, 11, 24, hour.utc, 30, 0, 0, time.UTC)
 		p.Tick(context.Background())
 		assert.Equal(t, hour.want, pay.calls == 1, hour.why)
-		assert.Equal(t, hour.want, pay.expires == 1, hour.why)
+		assert.Equal(t, 1, pay.expires, "abandoned payments are failed day and night: "+hour.why)
 	}
 
 	// payments-api down: logged, the collection still starts, and the next tick asks again.
@@ -121,7 +121,7 @@ func TestPeriodicRenewalReminders(t *testing.T) {
 	p.Tick(context.Background())
 	assert.Equal(t, 2, pay.calls)
 	assert.Equal(t, before+2, jobs.due)
-	assert.Equal(t, 2, pay.expires, "expiry is asked even when the reminders fail")
+	assert.Equal(t, 3, pay.expires, "expiry is asked even when the reminders fail")
 
 	// expire-pending down: logged, the others still go.
 	pay.calls, pay.expires, pay.err, pay.expireErr = 0, 0, nil, errors.New("expire down")

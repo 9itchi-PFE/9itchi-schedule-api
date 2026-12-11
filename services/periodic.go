@@ -90,6 +90,7 @@ func (p *Periodic) Tick(ctx context.Context) {
 		utils.Logger.Logger.Warnw("start due collections", "error", err)
 	}
 	p.remind(ctx)
+	p.expirePayments(ctx)
 	p.fillLogos(ctx)
 	p.autoPublishBooks(ctx)
 	if p.now().Sub(p.lastCleanup) < cleanupEvery {
@@ -102,7 +103,7 @@ func (p *Periodic) Tick(ctx context.Context) {
 	p.lastCleanup = p.now()
 }
 
-// remind asks for the renewal reminders, the abandoned payments to fail and the alerts, unless it is night in Tunis: nobody wants that email at
+// remind asks for the renewal reminders and the alerts, unless it is night in Tunis: nobody wants that email at
 // 3 a.m., and the next tick of the morning takes what the night left. Each is asked for on its own: one that fails
 // does not hold back the others.
 func (p *Periodic) remind(ctx context.Context) {
@@ -112,9 +113,6 @@ func (p *Periodic) remind(ctx context.Context) {
 	if p.payments != nil {
 		if err := p.payments.SendRenewalReminders(ctx); err != nil {
 			utils.Logger.Logger.Warnw("send renewal reminders", "error", err)
-		}
-		if err := p.payments.ExpirePending(ctx); err != nil {
-			utils.Logger.Logger.Warnw("expire pending payments", "error", err)
 		}
 	}
 	if err := p.jobs.SendClosingAlerts(ctx); err != nil {
@@ -127,6 +125,17 @@ func (p *Periodic) remind(ctx context.Context) {
 		if err := p.resumes.SendTips(ctx); err != nil {
 			utils.Logger.Logger.Warnw("send cv tips", "error", err)
 		}
+	}
+}
+
+// expirePayments asks payments-api to fail the payments left unpaid, day and night: no email goes out of it, and the
+// failure report should not wait for the morning. A failure is tried again next tick.
+func (p *Periodic) expirePayments(ctx context.Context) {
+	if p.payments == nil {
+		return
+	}
+	if err := p.payments.ExpirePending(ctx); err != nil {
+		utils.Logger.Logger.Warnw("expire pending payments", "error", err)
 	}
 }
 
