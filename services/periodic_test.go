@@ -190,6 +190,21 @@ func (f *fakeNotificationAPI) SendActivationNudges(context.Context) (notificatio
 	return notification.ActivationNudges{NoCV: 1}, f.err
 }
 
+func TestPeriodicActivationNudgesAreAskedHourlyNotEveryTick(t *testing.T) {
+	now := time.Date(2026, 11, 24, 9, 0, 0, 0, time.UTC)
+	nudges := &fakeNotificationAPI{err: errors.New("notification-api down")}
+	p := &Periodic{jobs: &fakeJobAPI{}, notifications: nudges, now: func() time.Time { return now }}
+	for i := 0; i < 5; i++ { // five ticks of 30 s
+		p.Tick(context.Background())
+		now = now.Add(30 * time.Second)
+	}
+	assert.Equal(t, 1, nudges.calls, "one call for the ticks of the hour, even when it fails")
+
+	now = now.Add(nudgesEvery)
+	p.Tick(context.Background())
+	assert.Equal(t, 2, nudges.calls, "asked again an hour after the last call")
+}
+
 func TestPeriodicActivationNudgesOnlyInTunisDaytime(t *testing.T) {
 	now := time.Date(2026, 11, 24, 6, 59, 0, 0, time.UTC) // 07:59 in Tunis
 	nudges := &fakeNotificationAPI{}
@@ -202,7 +217,7 @@ func TestPeriodicActivationNudgesOnlyInTunisDaytime(t *testing.T) {
 	assert.Equal(t, 1, nudges.calls)
 
 	nudges.err = errors.New("notification-api down")
-	now = time.Date(2026, 11, 24, 18, 59, 0, 0, time.UTC) // 19:59
+	now = time.Date(2026, 11, 24, 18, 59, 0, 0, time.UTC) // 19:59, 11 h later
 	p.Tick(context.Background())
 	assert.Equal(t, 2, nudges.calls, "a failure is logged and asked again at the next tick")
 

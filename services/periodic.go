@@ -21,6 +21,10 @@ const (
 // booksAutoPublishEvery is how often job-api is asked to publish the PFE books it has read.
 const booksAutoPublishEvery = time.Hour
 
+// nudgesEvery is how often notification-api is asked for the activation nudges (in the daytime window only): they
+// are sent once per student, so more often only adds calls.
+const nudgesEvery = time.Hour
+
 // JobAPI is what the periodic work needs from job-api.
 type JobAPI interface {
 	RunDueSources(ctx context.Context) error
@@ -71,6 +75,7 @@ type Periodic struct {
 	lastCleanup   time.Time
 	lastLogos     time.Time
 	lastBooks     time.Time
+	lastNudges    time.Time
 }
 
 func NewPeriodic(jobs JobAPI, payments PaymentsAPI, resumes ResumeAPI, notifications NotificationAPI) *Periodic {
@@ -134,7 +139,9 @@ func (p *Periodic) remind(ctx context.Context) {
 			utils.Logger.Logger.Warnw("send cv tips", "error", err)
 		}
 	}
-	if p.notifications != nil {
+	if p.notifications != nil && p.now().Sub(p.lastNudges) >= nudgesEvery {
+		// Stamped before the call: a failure is asked again in an hour, not at every tick.
+		p.lastNudges = p.now()
 		res, err := p.notifications.SendActivationNudges(ctx)
 		if err != nil {
 			utils.Logger.Logger.Warnw("send activation nudges", "error", err)
