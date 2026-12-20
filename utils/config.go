@@ -21,11 +21,12 @@ type AppConfig struct {
 	// InternalAPIKeyRequired (env INTERNAL_API_KEY_REQUIRED, default true); false = log and allow.
 	InternalAPIKeyRequired bool
 	// Peer service base URLs.
-	EmailAPIURL       string
-	JobAPIURL         string
-	PaymentsAPIURL    string
-	ResumeAPIURL      string
-	SchedulerInterval time.Duration
+	EmailAPIURL        string
+	JobAPIURL          string
+	PaymentsAPIURL     string
+	ResumeAPIURL       string
+	NotificationAPIURL string
+	SchedulerInterval  time.Duration
 	// CollectInterval is how often job-api is asked to start the due collections (each source has its own frequency).
 	CollectInterval time.Duration
 }
@@ -46,6 +47,7 @@ func LoadConfig() AppConfig {
 		JobAPIURL:              getStringWithDefault("JOB_API_URL", "http://9itchi-job-api:8084"),
 		PaymentsAPIURL:         getStringWithDefault("PAYMENTS_API_URL", "http://9itchi-payments-api:8089"),
 		ResumeAPIURL:           getStringWithDefault("RESUME_API_URL", "http://9itchi-resume-api:8082"),
+		NotificationAPIURL:     getStringWithDefault("NOTIFICATION_API_URL", "http://9itchi-notification-api:8087"),
 		SchedulerInterval:      getDurationWithDefault("SCHEDULER_INTERVAL", 30*time.Second),
 		CollectInterval:        getDurationWithDefault("COLLECT_INTERVAL", time.Hour),
 	}

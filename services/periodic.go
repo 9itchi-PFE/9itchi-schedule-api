@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"9itchi-schedule-api/pkg/job"
+	"9itchi-schedule-api/pkg/notification"
 	"9itchi-schedule-api/utils"
 )
 
@@ -19,6 +20,10 @@ const (
 
 // booksAutoPublishEvery is how often job-api is asked to publish the PFE books it has read.
 const booksAutoPublishEvery = time.Hour
+
+// nudgesEvery is how often notification-api is asked for the activation nudges (in the daytime window only): they
+// are sent once per student, so more often only adds calls.
+const nudgesEvery = time.Hour
 
 // JobAPI is what the periodic work needs from job-api.
 type JobAPI interface {
@@ -41,6 +46,11 @@ type ResumeAPI interface {
 	SendTips(ctx context.Context) error
 }
 
+// NotificationAPI is what the periodic work needs from notification-api.
+type NotificationAPI interface {
+	SendActivationNudges(ctx context.Context) (notification.ActivationNudges, error)
+}
+
 // Renewal reminders and alerts become emails: they are only asked for during the day in Tunis (UTC+1 all year), from
 // reminderFrom to reminderUntil o'clock.
 const (
@@ -53,20 +63,23 @@ var tunis = time.FixedZone("Africa/Tunis", 3600)
 // Periodic starts the offer collection every interval (job-api runs the sources that are due), the cleanup once a day,
 // and, every interval of the day, the renewal reminders (payments-api reminds each subscription once per period) and
 // the alerts of job-api (a saved offer that closes soon is reminded once, a student is told about new offers once a
-// day at most) and the CV tips of resume-api (once a week at most). Several instances may run it: job-api claims each source and each alert once, payments-api each
-// subscription once, and the cleanup can run twice harmlessly.
+// day at most) and the CV tips of resume-api (once a week at most) and the activation nudges of notification-api (each
+// once per student). Several instances may run it: job-api claims each source and each alert once, payments-api each
+// subscription once, notification-api each nudge once, and the cleanup can run twice harmlessly.
 type Periodic struct {
-	jobs        JobAPI
-	payments    PaymentsAPI // nil: no reminders
-	resumes     ResumeAPI   // nil: no CV tips
-	now         func() time.Time
-	lastCleanup time.Time
-	lastLogos   time.Time
-	lastBooks   time.Time
+	jobs          JobAPI
+	payments      PaymentsAPI     // nil: no reminders
+	resumes       ResumeAPI       // nil: no CV tips
+	notifications NotificationAPI // nil: no activation nudges
+	now           func() time.Time
+	lastCleanup   time.Time
+	lastLogos     time.Time
+	lastBooks     time.Time
+	lastNudges    time.Time
 }
 
-func NewPeriodic(jobs JobAPI, payments PaymentsAPI, resumes ResumeAPI) *Periodic {
-	return &Periodic{jobs: jobs, payments: payments, resumes: resumes, now: time.Now}
+func NewPeriodic(jobs JobAPI, payments PaymentsAPI, resumes ResumeAPI, notifications NotificationAPI) *Periodic {
+	return &Periodic{jobs: jobs, payments: payments, resumes: resumes, notifications: notifications, now: time.Now}
 }
 
 // Run ticks until ctx is cancelled; the first tick is immediate.
@@ -124,6 +137,16 @@ func (p *Periodic) remind(ctx context.Context) {
 	if p.resumes != nil {
 		if err := p.resumes.SendTips(ctx); err != nil {
 			utils.Logger.Logger.Warnw("send cv tips", "error", err)
+		}
+	}
+	if p.notifications != nil && p.now().Sub(p.lastNudges) >= nudgesEvery {
+		// Stamped before the call: a failure is asked again in an hour, not at every tick.
+		p.lastNudges = p.now()
+		res, err := p.notifications.SendActivationNudges(ctx)
+		if err != nil {
+			utils.Logger.Logger.Warnw("send activation nudges", "error", err)
+		} else if res.NoCV+res.EasyApply > 0 {
+			utils.Logger.Logger.Infow("send activation nudges", "no_cv", res.NoCV, "easy_apply", res.EasyApply)
 		}
 	}
 }
