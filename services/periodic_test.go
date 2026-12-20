@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"9itchi-schedule-api/pkg/job"
+	"9itchi-schedule-api/pkg/notification"
 )
 
 type fakeJobAPI struct {
@@ -65,7 +66,7 @@ func TestPeriodicRunStops(t *testing.T) {
 	jobs := &fakeJobAPI{}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { NewPeriodic(jobs, nil, nil).Run(ctx, time.Hour); close(done) }()
+	go func() { NewPeriodic(jobs, nil, nil, nil).Run(ctx, time.Hour); close(done) }()
 	time.Sleep(20 * time.Millisecond)
 	cancel()
 	select {
@@ -178,6 +179,40 @@ type fakeResumeAPI struct {
 }
 
 func (f *fakeResumeAPI) SendTips(context.Context) error { f.calls++; return f.err }
+
+type fakeNotificationAPI struct {
+	calls int
+	err   error
+}
+
+func (f *fakeNotificationAPI) SendActivationNudges(context.Context) (notification.ActivationNudges, error) {
+	f.calls++
+	return notification.ActivationNudges{NoCV: 1}, f.err
+}
+
+func TestPeriodicActivationNudgesOnlyInTunisDaytime(t *testing.T) {
+	now := time.Date(2026, 11, 24, 6, 59, 0, 0, time.UTC) // 07:59 in Tunis
+	nudges := &fakeNotificationAPI{}
+	p := &Periodic{jobs: &fakeJobAPI{}, notifications: nudges, now: func() time.Time { return now }}
+	p.Tick(context.Background())
+	assert.Equal(t, 0, nudges.calls, "before 08:00 in Tunis")
+
+	now = time.Date(2026, 11, 24, 7, 0, 0, 0, time.UTC) // 08:00
+	p.Tick(context.Background())
+	assert.Equal(t, 1, nudges.calls)
+
+	nudges.err = errors.New("notification-api down")
+	now = time.Date(2026, 11, 24, 18, 59, 0, 0, time.UTC) // 19:59
+	p.Tick(context.Background())
+	assert.Equal(t, 2, nudges.calls, "a failure is logged and asked again at the next tick")
+
+	now = time.Date(2026, 11, 24, 19, 0, 0, 0, time.UTC) // 20:00
+	p.Tick(context.Background())
+	assert.Equal(t, 2, nudges.calls, "not in the evening or at night")
+
+	(&Periodic{jobs: &fakeJobAPI{}, now: func() time.Time { return time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC) }}).Tick(context.Background())
+	assert.Equal(t, 2, nudges.calls, "without a notification client nothing is asked")
+}
 
 func TestPeriodicLogoFill(t *testing.T) {
 	// 01:00 UTC is night in Tunis: logos are filled day and night.

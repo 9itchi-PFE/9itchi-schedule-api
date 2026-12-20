@@ -16,13 +16,13 @@ DB-backed task queue (scheduled emails) plus periodic runner: due job sources, e
 
 ## Data, peers
 - Table `scheduled_tasks`: `type` (`email_dispatch` | `job_cleanup` | `scrape`), `status` (`pending` | `running` | `done` | `failed`), `payload jsonb`, `run_at`, `attempts`, `last_error`. One migration `0001_init.sql`.
-- Peers (all `x-api-key`): email `POST /internal/emails/:id/dispatch`; job `POST /internal/sources/run-due`, `DELETE /internal/jobs/expired`, `POST /internal/alerts/closing|matches`, `POST /internal/logos/fill`, `POST /internal/books/auto-publish`; payments `POST /internal/subscriptions/renewal-reminders`, `POST /internal/payments/expire-pending`; resume `POST /internal/tips/send`.
-- Env: `EMAIL_API_URL`, `JOB_API_URL`, `PAYMENTS_API_URL`, `RESUME_API_URL`, `SCHEDULER_INTERVAL` (default 30s), `COLLECT_INTERVAL` (default 1h, min 1m).
+- Peers (all `x-api-key`): email `POST /internal/emails/:id/dispatch`; job `POST /internal/sources/run-due`, `DELETE /internal/jobs/expired`, `POST /internal/alerts/closing|matches`, `POST /internal/logos/fill`, `POST /internal/books/auto-publish`; payments `POST /internal/subscriptions/renewal-reminders`, `POST /internal/payments/expire-pending`; resume `POST /internal/tips/send`; notification `POST /internal/nudges/activation`.
+- Env: `EMAIL_API_URL`, `JOB_API_URL`, `PAYMENTS_API_URL`, `RESUME_API_URL`, `NOTIFICATION_API_URL`, `SCHEDULER_INTERVAL` (default 30s), `COLLECT_INTERVAL` (default 1h, min 1m).
 
 ## How it runs
 - No cron lib: `time.Ticker` loops. `core/tasks.go` `Handlers` = `map[type]func(ctx, payload)`.
 - `Runner`: `ClaimDue` batch 10 every `SCHEDULER_INTERVAL`, max 3 attempts, exponential retry from 30 s. `email_dispatch` needs `payload.email_id`.
-- `Periodic`: job `RunDueSources` every `COLLECT_INTERVAL`, cleanup every 24 h. Logo fill (`POST /internal/logos/fill` `{"limit":20}`, job-api answers 202 `{"started":bool}` and works in the background) every hour, all day; books auto-publish (`POST /internal/books/auto-publish` `{}`, 202 `{"started":bool}`) likewise every hour, all day. Payment expiry (`POST /internal/payments/expire-pending`) runs every tick, day and night; reminders, alerts and tips only 08:00-20:00 Tunis (fixed UTC+1). Peer failures logged, retried next tick.
+- `Periodic`: job `RunDueSources` every `COLLECT_INTERVAL`, cleanup every 24 h. Logo fill (`POST /internal/logos/fill` `{"limit":20}`, job-api answers 202 `{"started":bool}` and works in the background) every hour, all day; books auto-publish (`POST /internal/books/auto-publish` `{}`, 202 `{"started":bool}`) likewise every hour, all day. Payment expiry (`POST /internal/payments/expire-pending`) runs every tick, day and night; reminders, alerts, tips and activation nudges only 08:00-20:00 Tunis (fixed UTC+1), asked every `COLLECT_INTERVAL` tick, so at most hourly. Activation nudges (`POST /internal/nudges/activation`, notification-api decides who: no CV after 24 h, no application 3 days after the CV; once per student) are one more call of that daytime block; peer failures are logged. Peer failures logged, retried next tick.
 - Multiple instances are safe: peers claim each source/alert/subscription once; cleanup idempotent.
 - Shutdown order: cancel worker, drain server, close pool.
 
